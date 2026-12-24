@@ -1,8 +1,10 @@
 """Tests for CI/platform git-context harvesting."""
 
 import logging
+import os
 
 import traceroot.client as client_mod
+import traceroot.git_context as git_context
 from traceroot.git_context import git_context_from_files, harvest_ci_git_context
 
 
@@ -129,3 +131,31 @@ def test_client_treats_empty_git_env_as_unset(monkeypatch, caplog):
         c = client_mod.TracerootClient(api_key="test", git_repo=None, git_ref=None)
     assert c.git_repo is None and c.git_ref is None
     assert any("git context incomplete" in r.message for r in caplog.records)
+
+
+def test_relative_path_sibling(monkeypatch, tmp_path):
+    root = tmp_path / "app"
+    root.mkdir()
+    monkeypatch.chdir(root)
+    monkeypatch.setattr(git_context, "_get_git_root", lambda: str(root))
+    sibling = str(tmp_path / "app-old" / "task.py")
+    assert git_context._relative_path(sibling) == sibling
+
+
+def test_relative_path_child(monkeypatch, tmp_path):
+    child = tmp_path / "src"
+    child.mkdir()
+    monkeypatch.chdir(child)
+    monkeypatch.setattr(git_context, "_get_git_root", lambda: str(tmp_path))
+    assert git_context._relative_path(str(child / "task.py")) == os.path.join("src", "task.py")
+
+
+def test_relative_path_trailing_separator(monkeypatch, tmp_path):
+    monkeypatch.setattr(git_context, "_get_git_root", lambda: str(tmp_path) + os.sep)
+    assert git_context._relative_path(str(tmp_path / "task.py")) == "task.py"
+
+
+def test_relative_path_cwd(monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(git_context, "_get_git_root", lambda: None)
+    assert git_context._relative_path(str(tmp_path / "task.py")) == "task.py"
